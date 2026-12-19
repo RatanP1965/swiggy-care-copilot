@@ -68,23 +68,25 @@ def mock_llm(prompt: str) -> str:
     if not ctx or ctx.upper().startswith("INSUFFICIENT"):
         return "No policy found for this question."
 
-    # Take first chunk line
-    first_chunk = ctx.splitlines()[0].strip()
-    # Extract leading tag like [P05] or [MEMORY]
-    tm = re.match(r"^\[([^\]]+)\]\s*(.*)", first_chunk)
+    # Take first full chunk (heading + body), stopping before the next [TAG] line
+    first_chunk = re.split(r"\n(?=\[)", ctx, maxsplit=1)[0].strip()
+
+    # Extract leading tag like [P05] or [MEMORY] across multiple lines
+    tm = re.match(r"^\[([^\]]+)\]\s*(.*)", first_chunk, flags=re.DOTALL)
     if not tm:
         return f"{first_chunk[:300]} [POLICY]"
 
     tag = tm.group(1).strip()
     body = tm.group(2).strip()
-    # Strip markdown heading if present
+    # Strip markdown heading line (e.g. ## P02 - Refund Timelines)
     body = re.sub(r"^##\s*P\d{2}\s*[-–]\s*[^\n]+\n*", "", body).strip()
+    # Collapse internal newlines for a clean single-line answer
+    body = " ".join(body.split())
     # Keep under ~70 words
     words = body.split()
     if len(words) > 70:
         body = " ".join(words[:70]).rstrip(".,;") + "."
     return f"{body} [{tag}]"
-
 
 def answer(query: str, store: list[dict] | None = None, min_score: float = MIN_SCORE) -> dict:
     """Retrieve top chunks, check MIN_SCORE, build prompt, and call mock_llm."""
